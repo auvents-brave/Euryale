@@ -86,6 +86,9 @@
 			if let tile = overlay as? MKTileOverlay {
 				return MKTileOverlayRenderer(tileOverlay: tile)
 			}
+			if let field = overlay as? VectorFieldOverlay {
+				return VectorFieldRenderer(field: field)
+			}
 			if let polyline = overlay as? MKPolyline,
 				let entry = trackStyles[ObjectIdentifier(polyline)]
 			{

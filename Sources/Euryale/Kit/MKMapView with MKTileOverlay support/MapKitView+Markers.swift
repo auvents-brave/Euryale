@@ -735,6 +735,7 @@ extension MapKitView {
 				orientation: config.orientation, course: config.courseDegrees, heading: config.headingDegrees,
 				speedKnots: config.speedKnots, destination: config.destination, zoomSpan: config.zoomSpan, on: map)
 			coordinator.apply(markers: config.markers, tracks: config.tracks, on: map)
+			coordinator.applyVectorField(config.vectorField, on: map)
 		}
 	}
 
@@ -792,6 +793,32 @@ extension MapKitView {
 		private var baseTileSource: MapTileSource?
 		/// The live base tile overlay, so it can be removed or replaced.
 		private var baseTileOverlay: MKTileOverlay?
+		/// The vector field currently applied, kept to detect changes.
+		private var vectorField: MapVectorField?
+		/// The live vector-field overlay, so it can be removed or replaced.
+		private var vectorFieldOverlay: VectorFieldOverlay?
+
+		/// Adds, removes or replaces the arrow field to match `field`, drawn
+		/// above the chart layers but below the markers and tracks. Idempotent:
+		/// a repeat call with the same field does nothing, which matters because
+		/// the field is rebuilt on a clock and the map updates many times a
+		/// second.
+		///
+		/// - Parameters:
+		///   - field: The field to draw, or `nil` to clear it.
+		///   - map: The map to draw it on.
+		func applyVectorField(_ field: MapVectorField?, on map: MKMapView) {
+			guard field != vectorField else { return }
+			vectorField = field
+			if let existing = vectorFieldOverlay {
+				map.removeOverlay(existing)
+				vectorFieldOverlay = nil
+			}
+			guard let field, !field.arrows.isEmpty else { return }
+			let overlay = VectorFieldOverlay(field: field)
+			vectorFieldOverlay = overlay
+			map.addOverlay(overlay, level: .aboveLabels)
+		}
 
 		/// Attaches a single tap recogniser to the map (once), routed to the
 		/// delegate which converts the point and forwards a coordinate.
