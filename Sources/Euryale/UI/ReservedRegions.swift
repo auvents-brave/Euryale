@@ -267,9 +267,11 @@ extension View {
 
 	/// Reports the divisions crossing this view, in **its own** coordinates.
 	///
-	/// `reservedRegions(kind:)` answers in the receiver's coordinate space, so
-	/// a reader placed as the host's background needs no conversion: what it is
-	/// told is already where the host should draw.
+	/// The window is asked, not this view: `reservedRegions(kind:)` answers in
+	/// the receiver's coordinate space, and a descendant asked about itself
+	/// does not report a division that cuts the whole display. The window's
+	/// answer is converted here, so the host reads coordinates it can lay out
+	/// in directly.
 	@available(iOS 27.1, *)
 	private struct DivisionReader: UIViewRepresentable {
 
@@ -299,10 +301,14 @@ extension View {
 			}
 
 			private func send() {
-				let found = ReservedRegionLayout.division(
-					crossing: bounds.size,
-					among: reservedRegions(kind: .division).map(\.frame)
-				)
+				guard let window else { return }
+				// Ask the WINDOW, as the occlusion reader does: a division cuts
+				// the whole display, and a descendant asked about itself does
+				// not report it. Then bring the answer back into our own space,
+				// which is what the host lays out in.
+				let regions = window.reservedRegions(kind: .division)
+					.map { convert($0.frame, from: window) }
+				let found = ReservedRegionLayout.division(crossing: bounds.size, among: regions)
 				guard last != found else { return }
 				last = found
 				// Out of the layout pass: the report drives SwiftUI state.
