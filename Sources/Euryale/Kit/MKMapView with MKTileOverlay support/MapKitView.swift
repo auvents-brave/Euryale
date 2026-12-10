@@ -159,6 +159,8 @@ struct MapViewConfiguration {
 	var speedKnots: Double?
 	/// The active destination / next waypoint, for the autoscroll zoom.
 	var destination: Coordinate?
+	/// A field of arrows drawn over the chart — a tidal stream, say.
+	var vectorField: MapVectorField?
 }
 
 #if os(watchOS)

@@ -53,8 +53,15 @@ var deps: [Package.Dependency] = [
 		// modifiers in OS 27, and only that release reads them back. On 0.10.3
 		// every `find(viewWithAccessibilityIdentifier:)` silently found
 		// nothing, failing the whole identifier suite against sound code.
-		url: "https://github.com/nalexn/ViewInspector",
-		from: "0.10.5"
+		// Pinned to a fork, and to one commit of it rather than its branch:
+		// 0.10.5 declares GlassEffect without making it unavailable on
+		// visionOS, so the module does not compile for xrOS and the visionOS
+		// tests are cancelled before they run. The fix is nalexn/ViewInspector
+		// #448, open since October. Go back to the upstream release the day it
+		// lands — a pinned commit cannot be rewritten under us, but a fork
+		// belonging to someone else can still disappear.
+		url: "https://github.com/nikolay-dementiev/ViewInspector",
+		revision: "a1a713046f3855c1bfe3b3eede2f1660cfd65e4c"
 	),
 	.package(
 		// Markdown rendering for the in-app help browser (HelpKit).
