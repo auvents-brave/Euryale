@@ -36,6 +36,10 @@ extensions.
 - ``MapKitView``
 - ``PopupMapView``
 
+### Nautical charts
+
+- ``NauticalChart``
+
 ### Web content
 
 - ``WebKitView``
