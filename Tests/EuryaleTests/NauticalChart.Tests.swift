@@ -319,8 +319,11 @@
 		}
 
 		@MainActor
-		@Test func `the chart is replaced only when it changes, and stays over the underlay`() throws {
+		@Test func `the chart is replaced only when it changes, and stays over the other tiles`() throws {
 			let state = MarkableMapState()
+			state.addTileOverlaysIfNeeded(
+				[(cacheDirectory: "test", urlTemplate: "https://example.com/{z}/{x}/{y}.png")], appGroup: nil,
+				on: state.map)
 			state.applyNauticalChart(source("a"), on: state.map)
 			let first = try #require(state.nauticalChartOverlay)
 			state.applyNauticalChart(source("a"), on: state.map)
@@ -329,12 +332,13 @@
 				WMSTileSource(cacheDirectory: "test", getMapBaseURL: "https://example.com/wms?"),
 				appGroup: nil, on: state.map)
 			#expect(state.map.overlays(in: .aboveRoads).last === first)
-			#expect(state.map.overlays(in: .aboveRoads).count == 2)
+			#expect(state.map.overlays(in: .aboveRoads).count == 3)
 			state.applyNauticalChart(source("b"), on: state.map)
 			#expect(state.nauticalChartOverlay !== first)
-			#expect(state.map.overlays(in: .aboveRoads).count == 2)
+			#expect(state.map.overlays(in: .aboveRoads).last === state.nauticalChartOverlay)
+			#expect(state.map.overlays(in: .aboveRoads).count == 3)
 			state.applyNauticalChart(nil, on: state.map)
-			#expect(state.map.overlays(in: .aboveRoads).count == 1)
+			#expect(state.map.overlays(in: .aboveRoads).count == 2)
 		}
 	}
 #endif

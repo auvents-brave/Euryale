@@ -217,9 +217,10 @@ extension MapKitView {
 	}
 
 	#if !os(watchOS)
-		/// Draws a nautical chart over the base map and the WMS underlay, and under
-		/// the tile overlays, or removes it when `source` is `nil`. Toggling is
-		/// live.
+		/// Draws a nautical chart over the base map, the WMS underlay and the tile
+		/// overlays, or removes it when `source` is `nil`. Where the chart covers
+		/// the map it hides the seamarks of a tile overlay, which would repeat its
+		/// own. Toggling is live.
 		///
 		/// - Parameter source: The chart to draw, or `nil` to remove it.
 		public func nauticalChart(_ source: NauticalChart.Source?) -> MapKitView {
@@ -960,8 +961,8 @@ extension MapKitView {
 		}
 
 		/// Adds, removes or replaces the chart drawn on the device to match
-		/// `source`: over the base map and the WMS underlay, under the tile
-		/// overlays, the tracks and the markers. Idempotent, as the others are.
+		/// `source`: over the base map, the WMS underlay and the tile overlays,
+		/// under the tracks and the markers. Idempotent, as the others are.
 		func applyNauticalChart(_ source: NauticalChart.Source?, on map: MKMapView) {
 			guard source != nauticalChart else { return }
 			nauticalChart = source

@@ -141,7 +141,7 @@ struct MapViewConfiguration {
 	/// An optional WMS underlay drawn beneath the tile overlays. See `wmsUnderlay(_:)`.
 	var wmsUnderlay: WMSTileSource?
 	#if !os(watchOS)
-		/// An optional chart drawn on the device, over the base map and under the
+		/// An optional chart drawn on the device, over the base map and the
 		/// tile overlays. See `nauticalChart(_:)`.
 		var nauticalChart: NauticalChart.Source?
 	#endif

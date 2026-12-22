@@ -2,8 +2,8 @@
 	internal import CoreGraphics
 	internal import Foundation
 	internal import ImageIO
-	public import Stheno
 	internal import MapKit
+	internal import Stheno
 
 	extension NauticalChart {
 
