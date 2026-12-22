@@ -216,6 +216,19 @@ extension MapKitView {
 		return copy
 	}
 
+	#if !os(watchOS)
+		/// Draws a nautical chart over the base map and the WMS underlay, and under
+		/// the tile overlays, or removes it when `source` is `nil`. Toggling is
+		/// live.
+		///
+		/// - Parameter source: The chart to draw, or `nil` to remove it.
+		public func nauticalChart(_ source: NauticalChart.Source?) -> MapKitView {
+			var copy = self
+			copy.config.nauticalChart = source
+			return copy
+		}
+	#endif
+
 	/// Replaces Apple's base map with a slippy-map tile layer (e.g. OpenStreetMap)
 	/// drawn at the very bottom; `nil` restores Apple Maps. Toggling is live. Has
 	/// no effect on watchOS.
@@ -725,6 +738,7 @@ extension MapKitView {
 			map.pointOfInterestFilter = config.pointOfInterestFilter.mkFilter
 			coordinator.applyBaseTileSource(config.baseTileSource, appGroup: config.cacheAppGroup, on: map)
 			coordinator.applyWMSUnderlay(config.wmsUnderlay, appGroup: config.cacheAppGroup, on: map)
+			coordinator.applyNauticalChart(config.nauticalChart, on: map)
 			coordinator.mapDelegate.onSelect = config.onSelectMarker
 			coordinator.bindRegionSettled(config.onRegionSettled)
 			coordinator.bindMapTap(config.onMapTap)
@@ -789,6 +803,10 @@ extension MapKitView {
 		private var wmsUnderlaySource: WMSTileSource?
 		/// The live WMS underlay overlay, so it can be removed or replaced.
 		private var wmsUnderlayOverlay: MKTileOverlay?
+		/// The chart currently drawn, kept to detect changes.
+		private var nauticalChart: NauticalChart.Source?
+		/// The live chart overlay, so it can be removed or replaced.
+		private(set) var nauticalChartOverlay: NauticalChartOverlay?
 		/// The base tile source currently applied, kept to detect changes.
 		private var baseTileSource: MapTileSource?
 		/// The live base tile overlay, so it can be removed or replaced.
@@ -933,8 +951,25 @@ extension MapKitView {
 				let overlay = WMSTileOverlay(
 					directory: source.cacheDirectory, getMapBaseURL: source.getMapBaseURL, appGroup: appGroup)
 				wmsUnderlayOverlay = overlay
-				map.addOverlay(overlay, level: .aboveRoads)
+				if let nauticalChartOverlay {
+					map.insertOverlay(overlay, below: nauticalChartOverlay)
+				} else {
+					map.addOverlay(overlay, level: .aboveRoads)
+				}
 			}
+		}
+
+		/// Adds, removes or replaces the chart drawn on the device to match
+		/// `source`: over the base map and the WMS underlay, under the tile
+		/// overlays, the tracks and the markers. Idempotent, as the others are.
+		func applyNauticalChart(_ source: NauticalChart.Source?, on map: MKMapView) {
+			guard source != nauticalChart else { return }
+			nauticalChart = source
+			let previous = nauticalChartOverlay
+			nauticalChartOverlay = source.map(NauticalChartOverlay.init)
+			// The new one goes in before the old one goes, or the map would flash.
+			if let nauticalChartOverlay { map.addOverlay(nauticalChartOverlay, level: .aboveRoads) }
+			if let previous { map.removeOverlay(previous) }
 		}
 
 		func apply(markers: [MapMarker], tracks: [MapTrack], on map: MKMapView) {
