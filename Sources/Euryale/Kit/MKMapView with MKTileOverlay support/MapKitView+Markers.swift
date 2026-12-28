@@ -228,6 +228,17 @@ extension MapKitView {
 			copy.config.nauticalChart = source
 			return copy
 		}
+
+		/// Draws a raster chart over everything the map itself shows, place names
+		/// included, and under the tracks and the markers; or removes it when
+		/// `source` is `nil`. Toggling is live.
+		///
+		/// - Parameter source: The chart to draw, or `nil` to remove it.
+		public func rasterChart(_ source: RasterChartSource?) -> MapKitView {
+			var copy = self
+			copy.config.rasterChart = source
+			return copy
+		}
 	#endif
 
 	/// Replaces Apple's base map with a slippy-map tile layer (e.g. OpenStreetMap)
@@ -740,6 +751,7 @@ extension MapKitView {
 			coordinator.applyBaseTileSource(config.baseTileSource, appGroup: config.cacheAppGroup, on: map)
 			coordinator.applyWMSUnderlay(config.wmsUnderlay, appGroup: config.cacheAppGroup, on: map)
 			coordinator.applyNauticalChart(config.nauticalChart, on: map)
+			coordinator.applyRasterChart(config.rasterChart, on: map)
 			coordinator.mapDelegate.onSelect = config.onSelectMarker
 			coordinator.bindRegionSettled(config.onRegionSettled)
 			coordinator.bindMapTap(config.onMapTap)
@@ -808,6 +820,9 @@ extension MapKitView {
 		private var nauticalChart: NauticalChart.Source?
 		/// The live chart overlay, so it can be removed or replaced.
 		private(set) var nauticalChartOverlay: NauticalChartOverlay?
+		/// The raster chart last applied, and its overlay.
+		private var rasterChart: RasterChartSource?
+		private(set) var rasterChartOverlay: RasterChartOverlay?
 		/// The base tile source currently applied, kept to detect changes.
 		private var baseTileSource: MapTileSource?
 		/// The live base tile overlay, so it can be removed or replaced.
@@ -970,6 +985,19 @@ extension MapKitView {
 			nauticalChartOverlay = source.map(NauticalChartOverlay.init)
 			// The new one goes in before the old one goes, or the map would flash.
 			if let nauticalChartOverlay { map.addOverlay(nauticalChartOverlay, level: .aboveRoads) }
+			if let previous { map.removeOverlay(previous) }
+		}
+
+		/// Adds, removes or replaces the raster chart to match `source`: over the
+		/// map's labels, which would clutter it, and under all else at that level.
+		/// Idempotent, as the others are.
+		func applyRasterChart(_ source: RasterChartSource?, on map: MKMapView) {
+			guard source != rasterChart else { return }
+			rasterChart = source
+			let previous = rasterChartOverlay
+			rasterChartOverlay = source.map(RasterChartOverlay.init)
+			// The new one goes in before the old one goes, or the map would flash.
+			if let rasterChartOverlay { map.insertOverlay(rasterChartOverlay, at: 0, level: .aboveLabels) }
 			if let previous { map.removeOverlay(previous) }
 		}
 

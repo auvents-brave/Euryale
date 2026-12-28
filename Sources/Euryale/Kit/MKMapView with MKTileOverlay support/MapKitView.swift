@@ -144,6 +144,9 @@ struct MapViewConfiguration {
 		/// An optional chart drawn on the device, over the base map and the
 		/// tile overlays. See `nauticalChart(_:)`.
 		var nauticalChart: NauticalChart.Source?
+		/// An optional raster chart supplied tile by tile, over the map's labels.
+		/// See `rasterChart(_:)`.
+		var rasterChart: RasterChartSource?
 	#endif
 	/// An optional slippy-map base layer (e.g. OpenStreetMap) replacing Apple's
 	/// base map; `nil` keeps Apple Maps. See `baseTileSource(_:)`.

@@ -39,6 +39,7 @@ extensions.
 ### Nautical charts
 
 - ``NauticalChart``
+- ``RasterChartSource``
 
 ### Web content
 
