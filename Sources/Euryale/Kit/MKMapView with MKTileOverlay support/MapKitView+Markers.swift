@@ -787,9 +787,12 @@ extension MapKitView {
 			guard !didAddTileOverlays else { return }
 			didAddTileOverlays = true
 			for spec in specs {
+				// The level is always given: left out, it is not the same one on every
+				// platform, and these tiles would cover the charts on some.
 				map.addOverlay(
 					CachedTileOverlay(
-						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup))
+						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup),
+					level: .aboveRoads)
 			}
 		}
 		private var didInitialCenter = false
@@ -967,10 +970,10 @@ extension MapKitView {
 				let overlay = WMSTileOverlay(
 					directory: source.cacheDirectory, getMapBaseURL: source.getMapBaseURL, appGroup: appGroup)
 				wmsUnderlayOverlay = overlay
-				if let nauticalChartOverlay {
-					map.insertOverlay(overlay, below: nauticalChartOverlay)
+				if let baseTileOverlay {
+					map.insertOverlay(overlay, above: baseTileOverlay)
 				} else {
-					map.addOverlay(overlay, level: .aboveRoads)
+					map.insertOverlay(overlay, at: 0, level: .aboveRoads)
 				}
 			}
 		}

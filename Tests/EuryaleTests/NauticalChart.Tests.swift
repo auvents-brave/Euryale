@@ -340,5 +340,27 @@
 			state.applyNauticalChart(nil, on: state.map)
 			#expect(state.map.overlays(in: .aboveRoads).count == 2)
 		}
+
+		@MainActor
+		@Test func `the layers lie in the same order whichever comes first`() {
+			let base = MapTileSource(cacheDirectory: "base", urlTemplate: "https://example.com/base/{z}/{x}/{y}.png")
+			let underlay = WMSTileSource(cacheDirectory: "wms", getMapBaseURL: "https://example.com/wms?")
+			for isBaseFirst in [true, false] {
+				let state = MarkableMapState()
+				state.addTileOverlaysIfNeeded(
+					[(cacheDirectory: "test", urlTemplate: "https://example.com/{z}/{x}/{y}.png")], appGroup: nil,
+					on: state.map)
+				state.applyNauticalChart(source("a"), on: state.map)
+				if isBaseFirst { state.applyBaseTileSource(base, appGroup: nil, on: state.map) }
+				state.applyWMSUnderlay(underlay, appGroup: nil, on: state.map)
+				if !isBaseFirst { state.applyBaseTileSource(base, appGroup: nil, on: state.map) }
+				let overlays = state.map.overlays(in: .aboveRoads)
+				#expect(overlays.count == 4)
+				#expect((overlays.first as? MKTileOverlay)?.canReplaceMapContent == true)
+				#expect(overlays.dropFirst().first is WMSTileOverlay)
+				#expect(overlays.last === state.nauticalChartOverlay)
+				#expect(state.map.overlays(in: .aboveLabels).isEmpty)
+			}
+		}
 	}
 #endif
