@@ -36,9 +36,10 @@ extensions.
 - ``MapKitView``
 - ``PopupMapView``
 
-### Nautical charts
+### Raster charts
 
-- ``NauticalChart``
+- ``RasterChartSource``
+- ``RasterChartLevel``
 
 ### Web content
 

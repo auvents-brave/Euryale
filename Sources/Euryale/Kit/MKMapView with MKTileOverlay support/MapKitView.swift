@@ -141,9 +141,9 @@ struct MapViewConfiguration {
 	/// An optional WMS underlay drawn beneath the tile overlays. See `wmsUnderlay(_:)`.
 	var wmsUnderlay: WMSTileSource?
 	#if !os(watchOS)
-		/// An optional chart drawn on the device, over the base map and the
-		/// tile overlays. See `nauticalChart(_:)`.
-		var nauticalChart: NauticalChart.Source?
+		/// The raster charts supplied tile by tile, one to a level. See
+		/// `rasterChart(_:level:)`.
+		var rasterCharts: [RasterChartLevel: RasterChartSource] = [:]
 	#endif
 	/// An optional slippy-map base layer (e.g. OpenStreetMap) replacing Apple's
 	/// base map; `nil` keeps Apple Maps. See `baseTileSource(_:)`.

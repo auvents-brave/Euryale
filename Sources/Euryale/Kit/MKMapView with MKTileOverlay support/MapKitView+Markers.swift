@@ -217,15 +217,18 @@ extension MapKitView {
 	}
 
 	#if !os(watchOS)
-		/// Draws a nautical chart over the base map, the WMS underlay and the tile
-		/// overlays, or removes it when `source` is `nil`. Where the chart covers
-		/// the map it hides the seamarks of a tile overlay, which would repeat its
-		/// own. Toggling is live.
+		/// Draws a raster chart whose tiles the app supplies, or removes it when
+		/// `source` is `nil`. There may be one at each level, always under the
+		/// tracks and the markers. Toggling is live.
 		///
-		/// - Parameter source: The chart to draw, or `nil` to remove it.
-		public func nauticalChart(_ source: NauticalChart.Source?) -> MapKitView {
+		/// - Parameters:
+		///   - source: The chart to draw, or `nil` to remove it.
+		///   - level: Whether it covers the map's place names.
+		public func rasterChart(
+			_ source: RasterChartSource?, level: RasterChartLevel = .aboveLabels
+		) -> MapKitView {
 			var copy = self
-			copy.config.nauticalChart = source
+			copy.config.rasterCharts[level] = source
 			return copy
 		}
 	#endif
@@ -739,7 +742,7 @@ extension MapKitView {
 			map.pointOfInterestFilter = config.pointOfInterestFilter.mkFilter
 			coordinator.applyBaseTileSource(config.baseTileSource, appGroup: config.cacheAppGroup, on: map)
 			coordinator.applyWMSUnderlay(config.wmsUnderlay, appGroup: config.cacheAppGroup, on: map)
-			coordinator.applyNauticalChart(config.nauticalChart, on: map)
+			coordinator.applyRasterCharts(config.rasterCharts, on: map)
 			coordinator.mapDelegate.onSelect = config.onSelectMarker
 			coordinator.bindRegionSettled(config.onRegionSettled)
 			coordinator.bindMapTap(config.onMapTap)
@@ -775,9 +778,12 @@ extension MapKitView {
 			guard !didAddTileOverlays else { return }
 			didAddTileOverlays = true
 			for spec in specs {
+				// The level is always given: left out, it is not the same one on every
+				// platform, and these tiles would cover the charts on some.
 				map.addOverlay(
 					CachedTileOverlay(
-						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup))
+						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup),
+					level: .aboveRoads)
 			}
 		}
 		private var didInitialCenter = false
@@ -804,10 +810,8 @@ extension MapKitView {
 		private var wmsUnderlaySource: WMSTileSource?
 		/// The live WMS underlay overlay, so it can be removed or replaced.
 		private var wmsUnderlayOverlay: MKTileOverlay?
-		/// The chart currently drawn, kept to detect changes.
-		private var nauticalChart: NauticalChart.Source?
-		/// The live chart overlay, so it can be removed or replaced.
-		private(set) var nauticalChartOverlay: NauticalChartOverlay?
+		/// The raster charts currently applied, so they can be removed or replaced.
+		private(set) var rasterChartOverlays: [RasterChartLevel: RasterChartOverlay] = [:]
 		/// The base tile source currently applied, kept to detect changes.
 		private var baseTileSource: MapTileSource?
 		/// The live base tile overlay, so it can be removed or replaced.
@@ -952,25 +956,32 @@ extension MapKitView {
 				let overlay = WMSTileOverlay(
 					directory: source.cacheDirectory, getMapBaseURL: source.getMapBaseURL, appGroup: appGroup)
 				wmsUnderlayOverlay = overlay
-				if let nauticalChartOverlay {
-					map.insertOverlay(overlay, below: nauticalChartOverlay)
+				if let baseTileOverlay {
+					map.insertOverlay(overlay, above: baseTileOverlay)
 				} else {
-					map.addOverlay(overlay, level: .aboveRoads)
+					map.insertOverlay(overlay, at: 0, level: .aboveRoads)
 				}
 			}
 		}
 
-		/// Adds, removes or replaces the chart drawn on the device to match
-		/// `source`: over the base map, the WMS underlay and the tile overlays,
-		/// under the tracks and the markers. Idempotent, as the others are.
-		func applyNauticalChart(_ source: NauticalChart.Source?, on map: MKMapView) {
-			guard source != nauticalChart else { return }
-			nauticalChart = source
-			let previous = nauticalChartOverlay
-			nauticalChartOverlay = source.map(NauticalChartOverlay.init)
-			// The new one goes in before the old one goes, or the map would flash.
-			if let nauticalChartOverlay { map.addOverlay(nauticalChartOverlay, level: .aboveRoads) }
-			if let previous { map.removeOverlay(previous) }
+		/// Adds, removes or replaces the raster charts to match `sources`: under
+		/// the map's labels, over all other tiles; or over the labels, and under
+		/// all else there. Idempotent, as the others are.
+		func applyRasterCharts(_ sources: [RasterChartLevel: RasterChartSource], on map: MKMapView) {
+			for level in RasterChartLevel.allCases {
+				let previous = rasterChartOverlays[level]
+				guard sources[level] != previous?.source else { continue }
+				let overlay = sources[level].map(RasterChartOverlay.init)
+				rasterChartOverlays[level] = overlay
+				// The new one goes in before the old one goes, or the map would flash.
+				if let overlay {
+					switch level {
+					case .belowLabels: map.addOverlay(overlay, level: .aboveRoads)
+					case .aboveLabels: map.insertOverlay(overlay, at: 0, level: .aboveLabels)
+					}
+				}
+				if let previous { map.removeOverlay(previous) }
+			}
 		}
 
 		func apply(markers: [MapMarker], tracks: [MapTrack], on map: MKMapView) {
