@@ -83,6 +83,9 @@
 		/// - Returns: A tile renderer, a (gradient/plain) polyline renderer, or a
 		///   plain overlay renderer as a fallback.
 		func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+			if let chart = overlay as? RasterChartOverlay {
+				return RasterChartRenderer(chart)
+			}
 			if let tile = overlay as? MKTileOverlay {
 				return MKTileOverlayRenderer(tileOverlay: tile)
 			}
