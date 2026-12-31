@@ -16,6 +16,9 @@ import Stheno
 		// offline prefetch, so a tile is filed and looked for under one path.
 		let location: TileCacheLocation
 
+		/// The charts drawn over these tiles, which need not be fetched under them.
+		private let cover: RasterChartCover?
+
 		// MARK: Init
 
 		/// - Parameters:
@@ -35,9 +38,11 @@ import Stheno
 			minimumZ: Int = 9,
 			maximumZ: Int? = nil,
 			canReplaceMapContent: Bool = false,
+			cover: RasterChartCover? = nil,
 			session: URLSession? = nil
 		) {
 			self.maximumCacheAge = maximumCacheAge
+			self.cover = cover
 
 			location = TileCacheLocation(directory: directory, appGroup: appGroup)
 
@@ -61,6 +66,27 @@ import Stheno
 		// MARK: Methods
 
 		override func loadTile(
+			at path: MKTileOverlayPath,
+			result: @Sendable @escaping (Data?, (any Error)?) -> Void
+		) {
+			guard let cover, cover.isInUse else { return loadUncoveredTile(at: path, result: result) }
+			Task {
+				if await cover.hides(
+					TileIndex(z: path.z, x: path.x, y: path.y),
+					scale: max(1, Int(path.contentScaleFactor.rounded())))
+				{
+					result(Self.transparentTile, nil)
+				} else {
+					loadUncoveredTile(at: path, result: result)
+				}
+			}
+		}
+
+		/// A picture with nothing in it, for the map not to ask again.
+		static let transparentTile = Data(
+			base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=")
+
+		private func loadUncoveredTile(
 			at path: MKTileOverlayPath,
 			result: @Sendable @escaping (Data?, (any Error)?) -> Void
 		) {
@@ -180,12 +206,13 @@ import Stheno
 			directory: String,
 			getMapBaseURL: String,
 			appGroup: String? = nil,
-			maximumCacheAge: TimeInterval = 30 * 24 * 60 * 60
+			maximumCacheAge: TimeInterval = 30 * 24 * 60 * 60,
+			cover: RasterChartCover? = nil
 		) {
 			self.getMapBaseURL = getMapBaseURL
 			super.init(
 				directory: directory, urlTemplate: nil, appGroup: appGroup,
-				maximumCacheAge: maximumCacheAge)
+				maximumCacheAge: maximumCacheAge, cover: cover)
 		}
 
 		override func url(forTilePath path: MKTileOverlayPath) -> URL {

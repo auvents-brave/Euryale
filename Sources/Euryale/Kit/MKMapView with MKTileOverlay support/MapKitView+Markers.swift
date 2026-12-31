@@ -782,7 +782,8 @@ extension MapKitView {
 				// platform, and these tiles would cover the charts on some.
 				map.addOverlay(
 					CachedTileOverlay(
-						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup),
+						directory: spec.cacheDirectory, urlTemplate: spec.urlTemplate, appGroup: appGroup,
+						cover: chartCover),
 					level: .aboveRoads)
 			}
 		}
@@ -812,6 +813,16 @@ extension MapKitView {
 		private var wmsUnderlayOverlay: MKTileOverlay?
 		/// The raster charts currently applied, so they can be removed or replaced.
 		private(set) var rasterChartOverlays: [RasterChartLevel: RasterChartOverlay] = [:]
+		/// Tells the tiles under the charts where they are hidden.
+		let chartCover = RasterChartCover()
+		/// Hides Apple's base map while the charts cover the whole view.
+		private(set) var curtain: BaseMapCurtain?
+		/// The parts of the charts to draw anew.
+		private var staleRects: [ObjectIdentifier: [MKMapRect]] = [:]
+		/// Lifts the curtain if it stays unknown whether the charts cover the view.
+		private var curtainDoubt: Task<Void, Never>?
+		/// Fetches again the tiles wrongly left out under the charts.
+		private var underlyingReload: Task<Void, Never>?
 		/// The base tile source currently applied, kept to detect changes.
 		private var baseTileSource: MapTileSource?
 		/// The live base tile overlay, so it can be removed or replaced.
@@ -936,10 +947,11 @@ extension MapKitView {
 				let overlay = CachedTileOverlay(
 					directory: source.cacheDirectory, urlTemplate: source.urlTemplate,
 					appGroup: source.appGroup ?? appGroup,
-					minimumZ: 0, maximumZ: 19, canReplaceMapContent: true)
+					minimumZ: 0, maximumZ: 19, canReplaceMapContent: true, cover: chartCover)
 				baseTileOverlay = overlay
 				map.insertOverlay(overlay, at: 0, level: .aboveRoads)
 			}
+			updateCurtain(on: map)
 		}
 
 		/// Adds, removes or replaces the WMS underlay to match `source`, drawing it
@@ -954,7 +966,8 @@ extension MapKitView {
 			}
 			if let source {
 				let overlay = WMSTileOverlay(
-					directory: source.cacheDirectory, getMapBaseURL: source.getMapBaseURL, appGroup: appGroup)
+					directory: source.cacheDirectory, getMapBaseURL: source.getMapBaseURL, appGroup: appGroup,
+					cover: chartCover)
 				wmsUnderlayOverlay = overlay
 				if let baseTileOverlay {
 					map.insertOverlay(overlay, above: baseTileOverlay)
@@ -968,19 +981,126 @@ extension MapKitView {
 		/// the map's labels, over all other tiles; or over the labels, and under
 		/// all else there. Idempotent, as the others are.
 		func applyRasterCharts(_ sources: [RasterChartLevel: RasterChartSource], on map: MKMapView) {
+			var hasChanged = false
+			let hadCharts = chartCover.isInUse
 			for level in RasterChartLevel.allCases {
 				let previous = rasterChartOverlays[level]
 				guard sources[level] != previous?.source else { continue }
-				let overlay = sources[level].map(RasterChartOverlay.init)
+				hasChanged = true
+				let overlay = sources[level].map { source in
+					RasterChartOverlay(source: source) { [weak self, weak map] tile in
+						guard let self, let map else { return }
+						chartTileArrived(tile, at: level, of: source, on: map)
+					}
+				}
 				rasterChartOverlays[level] = overlay
 				// The new one goes in before the old one goes, or the map would flash.
 				if let overlay {
 					switch level {
-					case .belowLabels: map.addOverlay(overlay, level: .aboveRoads)
-					case .aboveLabels: map.insertOverlay(overlay, at: 0, level: .aboveLabels)
+					case .belowLabels: map.addOverlays([overlay, overlay.detail], level: .aboveRoads)
+					case .aboveLabels:
+						map.insertOverlay(overlay.detail, at: 0, level: .aboveLabels)
+						map.insertOverlay(overlay, at: 0, level: .aboveLabels)
 					}
 				}
-				if let previous { map.removeOverlay(previous) }
+				if let previous { map.removeOverlays([previous, previous.detail]) }
+			}
+			guard hasChanged else { return }
+			chartCover.charts = RasterChartLevel.allCases.compactMap { rasterChartOverlays[$0]?.tiles }
+			if chartCover.forgetHidden() { reloadUnderlyingTiles(on: map) }
+			// Down until it is known whether there is a chart here, so as not to show
+			// the base map for a moment only.
+			if !hadCharts, chartCover.isInUse, baseTileSource == nil { setCurtain(true, on: map) }
+			chartsDidMove(on: map)
+		}
+
+		private func chartTileArrived(
+			_ tile: TileIndex, at level: RasterChartLevel, of source: RasterChartSource, on map: MKMapView
+		) {
+			guard let overlay = rasterChartOverlays[level], overlay.source == source else { return }
+			redraw(tile.mapRect, of: overlay, on: map)
+			if chartCover.hasWronglyHidden(tile), underlyingReload == nil {
+				underlyingReload = Task { [weak self, weak map] in
+					try? await Task.sleep(for: .milliseconds(300))
+					guard let self, let map else { return }
+					underlyingReload = nil
+					if chartCover.forgetHidden() { reloadUnderlyingTiles(on: map) }
+				}
+			}
+			updateCurtain(on: map)
+		}
+
+		/// Draws a part of a chart anew, together with those that follow closely:
+		/// MapKit begins again at each request, and shows nothing until it is done.
+		private func redraw(_ rect: MKMapRect, of overlay: RasterChartOverlay, on map: MKMapView) {
+			let id = ObjectIdentifier(overlay)
+			let isWaiting = staleRects[id] != nil
+			staleRects[id, default: []].append(rect)
+			guard !isWaiting else { return }
+			Task { [weak self, weak map] in
+				try? await Task.sleep(for: .milliseconds(100))
+				guard let self, let rects = staleRects.removeValue(forKey: id), let map else { return }
+				let renderer = map.renderer(for: overlay)
+				for rect in rects { renderer?.setNeedsDisplay(rect) }
+			}
+		}
+
+		private func reloadUnderlyingTiles(on map: MKMapView) {
+			for overlay in map.overlays where overlay is CachedTileOverlay {
+				(map.renderer(for: overlay) as? MKTileOverlayRenderer)?.reloadData()
+			}
+		}
+
+		/// Has the charts fetch what has come into view first.
+		func chartsDidMove(on map: MKMapView) {
+			guard chartCover.isInUse, let area = chartArea(on: map) else { return }
+			#if os(macOS)
+				let scale = map.window?.backingScaleFactor ?? 2
+			#else
+				let scale = map.traitCollection.displayScale
+			#endif
+			for chart in chartCover.charts { chart.look(at: area, scale: max(1, Int(scale.rounded()))) }
+			updateCurtain(on: map)
+		}
+
+		/// The tiles in view, at the zoom level the map draws at.
+		private func chartArea(on map: MKMapView) -> RasterChartTiles.Area? {
+			let (visible, width) = (map.visibleMapRect, map.bounds.width)
+			guard width > 0, visible.width > 0, let level = chartCover.charts.lazy.compactMap(\.level).first
+			else { return nil }
+			let area = RasterChartTiles.Area(visible, zoomScale: width / visible.width)
+			// MapKit picks between two levels in its own way.
+			return abs(level - area.zoom) == 1 ? RasterChartTiles.Area(visible, zoom: level) : area
+		}
+
+		/// Hides Apple's base map while the charts cover the view, and shows it
+		/// again as soon as they do not.
+		private func updateCurtain(on map: MKMapView) {
+			let isHidden =
+				baseTileSource == nil && chartCover.isInUse
+				? chartArea(on: map).flatMap(chartCover.hides) : false
+			if let isHidden {
+				curtainDoubt?.cancel()
+				curtainDoubt = nil
+				setCurtain(isHidden, on: map)
+			} else if curtain != nil, curtainDoubt == nil {
+				curtainDoubt = Task { [weak self, weak map] in
+					try? await Task.sleep(for: .seconds(3))
+					guard !Task.isCancelled, let self, let map else { return }
+					curtainDoubt = nil
+					setCurtain(false, on: map)
+				}
+			}
+		}
+
+		private func setCurtain(_ isDown: Bool, on map: MKMapView) {
+			if let curtain, !isDown {
+				map.removeOverlay(curtain)
+				self.curtain = nil
+			} else if curtain == nil, isDown {
+				let curtain = BaseMapCurtain()
+				self.curtain = curtain
+				map.insertOverlay(curtain, at: 0, level: .aboveRoads)
 			}
 		}
 
@@ -989,7 +1109,10 @@ extension MapKitView {
 			// aligned to the chart when the map rotates (course-up, head-up).
 			if !observingRegion {
 				observingRegion = true
-				mapDelegate.onRegionChange = { [weak self] map in self?.headingDidChange(on: map) }
+				mapDelegate.onRegionChange = { [weak self] map in
+					self?.headingDidChange(on: map)
+					self?.chartsDidMove(on: map)
+				}
 			}
 			applyTracks(tracks, on: map)
 			applyMarkers(markers, on: map)

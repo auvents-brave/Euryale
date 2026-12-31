@@ -1,6 +1,7 @@
 #if !os(watchOS)
+	public import CoreGraphics
 	public import Foundation
-	internal import MapKit
+	internal import ImageIO
 	public import Stheno
 
 	/// Where a raster chart lies. See ``MapKitView/rasterChart(_:level:)``.
@@ -16,7 +17,9 @@
 	/// template cannot describe: encrypted, put together from several layers,
 	/// read from a package, or drawn on the device.
 	///
-	/// Euryale keeps no copy of the tiles. See
+	/// Where the chart covers the map, neither the base map nor the other tiles
+	/// are fetched or shown. While a tile is on its way, those of the other zoom
+	/// levels stand in for it. Tiles are kept in memory only. See
 	/// ``MapKitView/rasterChart(_:level:)``.
 	public struct RasterChartSource: Sendable, Equatable {
 
@@ -26,7 +29,7 @@
 		public let minimumZoom: Int
 		/// The closest zoom level at which the chart is drawn.
 		public let maximumZoom: Int
-		let tile: @Sendable (TileIndex, Int) async -> Data?
+		let image: @Sendable (TileIndex, Int) async -> CGImage?
 
 		/// Creates a source.
 		/// - Parameters:
@@ -41,42 +44,51 @@
 			identifier: String, minimumZoom: Int = 0, maximumZoom: Int = 20,
 			tile: @escaping @Sendable (TileIndex, Int) async -> Data?
 		) {
+			self = .drawn(identifier: identifier, minimumZoom: minimumZoom, maximumZoom: maximumZoom) {
+				await tile($0, $1).flatMap(Self.decode)
+			}
+		}
+
+		private init(
+			identifier: String, minimumZoom: Int, maximumZoom: Int,
+			image: @escaping @Sendable (TileIndex, Int) async -> CGImage?
+		) {
 			self.identifier = identifier
 			self.minimumZoom = minimumZoom
 			self.maximumZoom = maximumZoom
-			self.tile = tile
+			self.image = image
+		}
+
+		/// Creates a source of tiles drawn on the device, which need not be made
+		/// into files.
+		/// - Parameters:
+		///   - identifier: Tells the chart from another, as in
+		///     ``init(identifier:minimumZoom:maximumZoom:tile:)``.
+		///   - minimumZoom: The widest zoom level at which the chart is drawn.
+		///   - maximumZoom: The closest zoom level at which the chart is drawn.
+		///   - image: Returns a tile's picture, or `nil` where there is no chart.
+		///     It is given the tile and how many pixels the display has to a point.
+		/// - Returns: The source.
+		public static func drawn(
+			identifier: String, minimumZoom: Int = 0, maximumZoom: Int = 20,
+			image: @escaping @Sendable (TileIndex, Int) async -> CGImage?
+		) -> RasterChartSource {
+			RasterChartSource(
+				identifier: identifier, minimumZoom: minimumZoom, maximumZoom: maximumZoom, image: image)
+		}
+
+		/// Reads an image file at once, rather than when the map comes to draw it.
+		private static func decode(_ data: Data) -> CGImage? {
+			CGImageSourceCreateWithData(data as CFData, nil).flatMap {
+				CGImageSourceCreateImageAtIndex(
+					$0, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+			}
 		}
 
 		/// Compares the identifiers and the zoom levels.
 		public static func == (first: RasterChartSource, second: RasterChartSource) -> Bool {
 			first.identifier == second.identifier && first.minimumZoom == second.minimumZoom
 				&& first.maximumZoom == second.maximumZoom
-		}
-	}
-
-	/// Hands the map the tiles of a ``RasterChartSource``.
-	final class RasterChartOverlay: MKTileOverlay {
-
-		let source: RasterChartSource
-
-		init(source: RasterChartSource) {
-			self.source = source
-			super.init(urlTemplate: nil)
-			minimumZ = source.minimumZoom
-			maximumZ = source.maximumZoom
-			canReplaceMapContent = false
-		}
-
-		override func loadTile(
-			at path: MKTileOverlayPath, result: @Sendable @escaping (Data?, (any Error)?) -> Void
-		) {
-			let source = source
-			let tile = TileIndex(z: path.z, x: path.x, y: path.y)
-			let scale = max(1, Int(path.contentScaleFactor.rounded()))
-			Task.detached(priority: .userInitiated) {
-				let data = await source.tile(tile, scale)
-				result(data, data == nil ? CocoaError(.fileReadUnknown) : nil)
-			}
 		}
 	}
 #endif
